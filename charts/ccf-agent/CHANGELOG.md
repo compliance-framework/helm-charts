@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github.com/compliance-framework/helm-charts/compare/ccf-agent-v0.5.1...ccf-agent-v0.5.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump agent to v0.9.7, api to v0.22.6, ui to v2.15.3 ([#75](https://github.com/compliance-framework/helm-charts/issues/75)) ([49f8c13](https://github.com/compliance-framework/helm-charts/commit/49f8c13413f9e125414cd47766934dacaa2d7551))
+
 ## [0.5.1](https://github.com/compliance-framework/helm-charts/compare/ccf-agent-v0.5.0...ccf-agent-v0.5.1) (2026-11-04)
 
 
