@@ -13,7 +13,7 @@ jobs:
     # release-helm.yml picks the chart by the tag's component, matching the chart directory first
     # (so ccf-app-v* publishes the chart named `ccf`). It pushes <chart>:X.Y.Z to the default
     # registry oci://ghcr.io/compliance-framework/helm-charts, where the charts already live.
-    uses: compliance-framework/workflows/.github/workflows/release-helm.yml@dc7434879fbd0db1d1df9f590ed8bc13789bd320 # v1.9.2
+    uses: compliance-framework/workflows/.github/workflows/release-helm.yml@a7d631a9ed7e52407825e03904b15ec6715c95dc # v1.10.0
     permissions:
       contents: read
       packages: write

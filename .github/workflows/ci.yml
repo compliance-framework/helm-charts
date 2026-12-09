@@ -12,7 +12,7 @@ permissions: {}
 
 jobs:
   ci:
-    uses: compliance-framework/workflows/.github/workflows/ci-helm.yml@dc7434879fbd0db1d1df9f590ed8bc13789bd320 # v1.9.2
+    uses: compliance-framework/workflows/.github/workflows/ci-helm.yml@a7d631a9ed7e52407825e03904b15ec6715c95dc # v1.10.0
     with:
       # Each target runs the chart's unit tests and its values.schema.json drift check;
       # helm.test.app also runs the agent bootstrap script test (ci/agent-bootstrap).
@@ -25,14 +25,14 @@ jobs:
     secrets: inherit
 
   release-checks:
-    uses: compliance-framework/workflows/.github/workflows/release-checks.yml@dc7434879fbd0db1d1df9f590ed8bc13789bd320 # v1.9.2
+    uses: compliance-framework/workflows/.github/workflows/release-checks.yml@a7d631a9ed7e52407825e03904b15ec6715c95dc # v1.10.0
     permissions:
       contents: read
 
   notify:
     needs: [ci, release-checks]
     if: always()
-    uses: compliance-framework/workflows/.github/workflows/notify-failure.yml@dc7434879fbd0db1d1df9f590ed8bc13789bd320 # v1.9.2
+    uses: compliance-framework/workflows/.github/workflows/notify-failure.yml@a7d631a9ed7e52407825e03904b15ec6715c95dc # v1.10.0
     with:
       needs: ${{ toJSON(needs) }}
     permissions:
