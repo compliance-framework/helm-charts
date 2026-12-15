@@ -1,0 +1,9 @@
+lisa-design:
+- Effectors are opt-in (api.effectors.enabled), per the API design doc (docs/effectors/operations.md): an install that sets none of the new values renders as before apart from image tags/appVersion. The agent side (ccf-agent agent.effector) is a separate PR: the charts release independently and one PR was over the size limit.
+- Signing key sources: existingSecret (recommended) and externalSecret (ESO template genPrivateKey "ed25519", verified to produce the PKCS#8 "PRIVATE KEY" PEM the API parses, internal/service/effector/signer.go). No "generated on every render" mode: agents trust the key's public key, so a key rotating on every helm upgrade would break every agent.
+- Rotation (nextKey) is existingSecret-only; the externalSecret path creates one key once (CreatedOnce).
+- CCF_EFFECTOR_SIGNING_KEY[_NEXT] live in the API ConfigMap with the other settings; only `api run` loads the key (verified in api v0.23.0: handler/api.go and worker/effectors_runtime.go), so the init containers that share the ConfigMap don't need the mount. The volume is mounted on the API container only.
+- Effector tunables render only with api.effectors.enabled (meaningless without the key) and only when set; dbPool renders whenever set. extraConfig keeps precedence like the other settings.
+- Render fails on: api.worker.enabled explicitly false with effectors (rule writes would 503); dbPool idle > open (the API refuses to start; open defaults to 50 when unset). The workers-vs-pool overlap is only a NOTES warning, matching the API's warning-only behaviour.
+- Filter badges need no values: GET /api/public/badges/{slug}.svg goes through the existing /api/ ingress path.
+- No chart version bump (release-please does it); appVersion/image tag bumps follow the ccf-bump format (#55).
