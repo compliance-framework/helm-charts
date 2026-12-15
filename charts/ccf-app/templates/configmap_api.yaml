@@ -1,4 +1,5 @@
 {{- if .Values.api.enabled }}
+{{- include "ccf-app.validateEffectors" . }}
 {{- $jwt := include "ccf-app.jwtRuntimeConfig" . | fromYaml -}}
 apiVersion: v1
 kind: ConfigMap

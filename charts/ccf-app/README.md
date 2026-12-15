@@ -107,7 +107,8 @@ The full list is in [`values.yaml`](./values.yaml), with a comment per value.
 | `api.authz.driver` | `builtin`, `cedar` or `authzen` | `builtin` |
 | `api.authz.roleAssignments` | Role grants rendered into `authz-roles.yaml` | `{agents: agent}` |
 | `api.agents.strictDisablePublicEndpoints` | Refuse anonymous agent traffic | `false` |
-| `api.agents.*`, `api.worker.enabled`, `api.playback.*`, `api.artifacts.*`, `api.evidence.*` (incl. `api.evidence.batch.*`), `api.sspScope.*`, `api.sspTemplates.*`, `api.lineage.*` | API tuning; unset values keep the API defaults | unset |
+| `api.agents.*`, `api.worker.enabled`, `api.playback.*`, `api.artifacts.*`, `api.evidence.*` (incl. `api.evidence.batch.*`), `api.sspScope.*`, `api.sspTemplates.*`, `api.lineage.*`, `api.dbPool.*` | API tuning; unset values keep the API defaults | unset |
+| `api.effectors.*` | Effectors: rule engine and signed deliveries to agents ([Effectors](#effectors)) | disabled |
 | `api.agentBootstrap.*` | Optional Job that creates agent keys and Secrets | disabled |
 | `api.ai.*` | AI suggestions (`provider: anthropic`, `baseUrl`, model, limits) | disabled |
 | `<component>.podSecurityContext` / `<component>.securityContext` | Per-workload security contexts (`api`, `ui`, `dex`, `database.local`, `pgadmin4`); empty uses the global ones, then the hardened defaults | `{}` |
@@ -291,6 +292,63 @@ call the API Service directly inside the cluster are not affected.
 Agents upload policy-evaluation artifacts (the policy bundle, input and data of each evaluation), which the API stores
 in PostgreSQL, deduplicated by digest. There is no retention for them yet, so the database grows with the number of
 distinct evaluations. Size `database.local.persistence.size` (default `10Gi`) or your external database accordingly.
+
+## Effectors
+
+API 0.23 adds **effectors**: rules over evidence whose effects (a Slack notification, ...) the API delivers, signed, to
+agents running effector plugins (ccf-agent chart, `agent.effector`). Off by default; nothing changes for an install
+that doesn't set `api.effectors.enabled`.
+
+1. Create the Ed25519 signing key (PKCS#8 PEM) in a Secret, or let External Secrets Operator create it once with
+   `api.effectors.signingKey.source: externalSecret` (`<fullname>-effector-signing-key`):
+
+   ```bash
+   openssl genpkey -algorithm ed25519 -out signing_key.pem
+   kubectl create secret generic ccf-effector-signing-key --from-file=signing_key.pem
+   ```
+
+2. Turn effectors on. The key is mounted at `/var/ccf/effector/signing_key.pem` (`CCF_EFFECTOR_SIGNING_KEY`):
+
+   ```yaml
+   api:
+     effectors:
+       enabled: true
+       signingKey:
+         existingSecret:
+           name: ccf-effector-signing-key
+   ```
+
+3. Install an agent with effector plugins (ccf-agent chart, section Effector Plugins) and set its effector base URL in
+   the UI under Admin -> Agents.
+
+| Value | Env var | Type (API default) |
+| --- | --- | --- |
+| `api.effectors.signingKey.existingSecret.nextKey` | `CCF_EFFECTOR_SIGNING_KEY_NEXT` | key in the Secret, for a rotation (none) |
+| `api.effectors.allowInsecureWebhooks` | `CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS` | boolean, development only (false) |
+| `api.effectors.celCostLimit` | `CCF_EFFECTOR_CEL_COST_LIMIT` | integer >= 1 (100000) |
+| `api.effectors.deliveryTimeout` | `CCF_EFFECTOR_DELIVERY_TIMEOUT` | Go duration (10s) |
+| `api.effectors.rulesWorkers` | `CCF_EFFECTOR_RULES_WORKERS` | integer >= 1 (20) |
+| `api.effectors.backfillWorkers` | `CCF_EFFECTOR_BACKFILL_WORKERS` | integer >= 1 (2) |
+| `api.effectors.deliveryWorkers` | `CCF_EFFECTOR_DELIVERY_WORKERS` | integer >= 1 (10) |
+| `api.effectors.updateDebounce` | `CCF_EFFECTOR_UPDATE_DEBOUNCE` | Go duration with a unit, or `"0"` (2s) |
+| `api.dbPool.maxOpenConns` | `CCF_DB_MAX_OPEN_CONNS` | integer >= 1 (50) |
+| `api.dbPool.maxIdleConns` | `CCF_DB_MAX_IDLE_CONNS` | integer >= 0, at most `maxOpenConns` (min(25, open)) |
+
+- The tunables are rendered only with `api.effectors.enabled`, and only when set. The rule engine runs on the worker:
+  rendering fails if `api.worker.enabled` is `false` (every rule write would answer 503).
+- Rules and backfill workers each hold a database connection while they run. Keep `rulesWorkers + backfillWorkers + 1`
+  well below `api.dbPool.maxOpenConns` (the defaults use 23 of 50), and the pool across every replica within
+  PostgreSQL's `max_connections`; NOTES warns when the workers could take the whole pool.
+- Agents trust the key's public key. To rotate it, add the new key to the Secret and set `nextKey` (the API publishes
+  it to agents), then later make it the current `key` and clear `nextKey`. Restart the API after changing the Secret's
+  contents (a changed `nextKey` value restarts it by itself).
+- Effect documents link to the UI through `api.webBaseUrl` (`CCF_WEB_BASE_URL`).
+
+## Filter badges
+
+API 0.23 and UI 2.16 let an admin publish a saved evidence filter's compliance state as an SVG badge for a README:
+`<API URL>/api/public/badges/<slug>.svg`, served anonymously by the API through its usual ingress path (`/api/`).
+Publishing needs the `filter:publish` permission, which only the bundled admin role holds. No chart values.
 
 ## AI suggestions
 

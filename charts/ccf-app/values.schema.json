@@ -316,6 +316,101 @@
                         "type": "string"
                     }
                 },
+                "dbPool": {
+                    "type": "object",
+                    "properties": {
+                        "maxIdleConns": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 0
+                        },
+                        "maxOpenConns": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1
+                        }
+                    }
+                },
+                "effectors": {
+                    "type": "object",
+                    "properties": {
+                        "allowInsecureWebhooks": {
+                            "type": [
+                                "boolean",
+                                "null"
+                            ]
+                        },
+                        "backfillWorkers": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1
+                        },
+                        "celCostLimit": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1
+                        },
+                        "deliveryTimeout": {
+                            "type": "string",
+                            "pattern": "^$|^([0-9]*[.]?[0-9]+(ns|us|µs|ms|s|m|h))+$"
+                        },
+                        "deliveryWorkers": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "rulesWorkers": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ],
+                            "minimum": 1
+                        },
+                        "signingKey": {
+                            "type": "object",
+                            "properties": {
+                                "existingSecret": {
+                                    "type": "object",
+                                    "properties": {
+                                        "key": {
+                                            "type": "string"
+                                        },
+                                        "name": {
+                                            "type": "string"
+                                        },
+                                        "nextKey": {
+                                            "type": "string"
+                                        }
+                                    }
+                                },
+                                "source": {
+                                    "type": "string",
+                                    "enum": [
+                                        "existingSecret",
+                                        "externalSecret"
+                                    ]
+                                }
+                            }
+                        },
+                        "updateDebounce": {
+                            "type": "string",
+                            "pattern": "^$|^0$|^([0-9]*[.]?[0-9]+(ns|us|µs|ms|s|m|h))+$"
+                        }
+                    }
+                },
                 "email": {
                     "type": "object",
                     "properties": {

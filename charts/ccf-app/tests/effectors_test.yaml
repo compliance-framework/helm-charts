@@ -1,0 +1,280 @@
+suite: API effectors and database pool
+templates:
+  - templates/configmap_api.yaml
+  - templates/deployment_api.yaml
+  - templates/externalsecrets.yaml
+  - templates/configmap_api_authz.yaml
+  - templates/configmap_api_authz_policies.yaml
+  - templates/configmap_api_sso.yaml
+  - templates/configmap_api_email.yaml
+  - templates/configmap_api_slack.yaml
+  - templates/configmap_api_workflow.yaml
+  - templates/secrets_api_config.yaml
+values:
+  - values/credentials.yaml
+release:
+  name: ccf-app
+  namespace: default
+
+tests:
+  - it: renders no effector or pool settings by default
+    template: templates/configmap_api.yaml
+    asserts:
+      - notExists:
+          path: data.CCF_EFFECTOR_SIGNING_KEY
+      - notExists:
+          path: data.CCF_EFFECTOR_SIGNING_KEY_NEXT
+      - notExists:
+          path: data.CCF_EFFECTOR_RULES_WORKERS
+      - notExists:
+          path: data.CCF_EFFECTOR_UPDATE_DEBOUNCE
+      - notExists:
+          path: data.CCF_DB_MAX_OPEN_CONNS
+      - notExists:
+          path: data.CCF_DB_MAX_IDLE_CONNS
+
+  - it: mounts no signing key by default
+    template: templates/deployment_api.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: effector-signing-key
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: effector-signing-key
+          any: true
+
+  - it: ignores the effector tunables while effectors are off
+    template: templates/configmap_api.yaml
+    set:
+      api.effectors.rulesWorkers: 30
+      api.effectors.updateDebounce: 5s
+      api.effectors.allowInsecureWebhooks: true
+    asserts:
+      - notExists:
+          path: data.CCF_EFFECTOR_RULES_WORKERS
+      - notExists:
+          path: data.CCF_EFFECTOR_UPDATE_DEBOUNCE
+      - notExists:
+          path: data.CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS
+
+  - it: renders the database pool
+    template: templates/configmap_api.yaml
+    set:
+      api.dbPool.maxOpenConns: 80
+      api.dbPool.maxIdleConns: 0
+    asserts:
+      - equal:
+          path: data.CCF_DB_MAX_OPEN_CONNS
+          value: "80"
+      - equal:
+          path: data.CCF_DB_MAX_IDLE_CONNS
+          value: "0"
+
+  - it: rejects more idle than open connections
+    template: templates/deployment_api.yaml
+    set:
+      api.dbPool.maxOpenConns: 10
+      api.dbPool.maxIdleConns: 11
+    asserts:
+      - failedTemplate:
+          errorPattern: "api.dbPool.maxIdleConns \\(11\\) must not be above api.dbPool.maxOpenConns \\(10"
+
+  - it: rejects idle connections above the API's default open count
+    template: templates/deployment_api.yaml
+    set:
+      api.dbPool.maxIdleConns: 60
+    asserts:
+      - failedTemplate:
+          errorPattern: "must not be above api.dbPool.maxOpenConns \\(50"
+
+  - it: renders the signing key path and the set tunables
+    template: templates/configmap_api.yaml
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.existingSecret.name: ccf-effector-signing-key
+      api.effectors.allowInsecureWebhooks: false
+      api.effectors.celCostLimit: 50000
+      api.effectors.deliveryTimeout: 15s
+      api.effectors.rulesWorkers: 10
+      api.effectors.backfillWorkers: 1
+      api.effectors.deliveryWorkers: 5
+      api.effectors.updateDebounce: "0"
+    asserts:
+      - equal:
+          path: data.CCF_EFFECTOR_SIGNING_KEY
+          value: /var/ccf/effector/signing_key.pem
+      - notExists:
+          path: data.CCF_EFFECTOR_SIGNING_KEY_NEXT
+      - equal:
+          path: data.CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS
+          value: "false"
+      - equal:
+          path: data.CCF_EFFECTOR_CEL_COST_LIMIT
+          value: "50000"
+      - equal:
+          path: data.CCF_EFFECTOR_DELIVERY_TIMEOUT
+          value: 15s
+      - equal:
+          path: data.CCF_EFFECTOR_RULES_WORKERS
+          value: "10"
+      - equal:
+          path: data.CCF_EFFECTOR_BACKFILL_WORKERS
+          value: "1"
+      - equal:
+          path: data.CCF_EFFECTOR_DELIVERY_WORKERS
+          value: "5"
+      - equal:
+          path: data.CCF_EFFECTOR_UPDATE_DEBOUNCE
+          value: "0"
+
+  - it: leaves unset tunables to the API defaults
+    template: templates/configmap_api.yaml
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.existingSecret.name: ccf-effector-signing-key
+    asserts:
+      - notExists:
+          path: data.CCF_EFFECTOR_RULES_WORKERS
+      - notExists:
+          path: data.CCF_EFFECTOR_CEL_COST_LIMIT
+      - notExists:
+          path: data.CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS
+
+  - it: leaves a signing key set in extraConfig to extraConfig
+    template: templates/configmap_api.yaml
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.existingSecret.name: ccf-effector-signing-key
+      api.extraConfig:
+        CCF_EFFECTOR_SIGNING_KEY: /custom/key.pem
+    asserts:
+      - equal:
+          path: data.CCF_EFFECTOR_SIGNING_KEY
+          value: /custom/key.pem
+
+  - it: mounts the signing key and the next key from an existing Secret
+    template: templates/deployment_api.yaml
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.existingSecret.name: ccf-effector-signing-key
+      api.effectors.signingKey.existingSecret.key: current.pem
+      api.effectors.signingKey.existingSecret.nextKey: next.pem
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: effector-signing-key
+            secret:
+              secretName: ccf-effector-signing-key
+              items:
+                - key: current.pem
+                  path: signing_key.pem
+                - key: next.pem
+                  path: signing_key_next.pem
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            mountPath: /var/ccf/effector/
+            name: effector-signing-key
+            readOnly: true
+
+  - it: points the API at the next key during a rotation
+    template: templates/configmap_api.yaml
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.existingSecret.name: ccf-effector-signing-key
+      api.effectors.signingKey.existingSecret.nextKey: next.pem
+    asserts:
+      - equal:
+          path: data.CCF_EFFECTOR_SIGNING_KEY_NEXT
+          value: /var/ccf/effector/signing_key_next.pem
+
+  - it: mounts the key only into the API container, not the init containers
+    template: templates/deployment_api.yaml
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.existingSecret.name: ccf-effector-signing-key
+    asserts:
+      - notContains:
+          path: spec.template.spec.initContainers[?(@.name == "migrate-db")].volumeMounts
+          content:
+            name: effector-signing-key
+          any: true
+
+  - it: requires a signing key Secret
+    template: templates/deployment_api.yaml
+    set:
+      api.effectors.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "api.effectors.enabled needs an Ed25519 signing key"
+
+  - it: rejects the same key as current and next
+    template: templates/deployment_api.yaml
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.existingSecret.name: ccf-effector-signing-key
+      api.effectors.signingKey.existingSecret.nextKey: signing_key.pem
+    asserts:
+      - failedTemplate:
+          errorPattern: "nextKey must name a different key"
+
+  - it: rejects effectors with the worker turned off
+    template: templates/deployment_api.yaml
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.existingSecret.name: ccf-effector-signing-key
+      api.worker.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "api.effectors.enabled needs the worker"
+
+  - it: rejects a worker count below 1
+    template: templates/configmap_api.yaml
+    set:
+      api.effectors.rulesWorkers: 0
+    asserts:
+      - failedTemplate: {}
+
+  - it: rejects an update debounce without a unit
+    template: templates/configmap_api.yaml
+    set:
+      api.effectors.updateDebounce: "2"
+    asserts:
+      - failedTemplate: {}
+
+  - it: generates the signing key with External Secrets Operator
+    template: templates/externalsecrets.yaml
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.source: externalSecret
+    documentSelector:
+      path: $[?(@.kind == "ExternalSecret")].metadata.name
+      value: ccf-app-effector-signing-key
+    asserts:
+      - equal:
+          path: spec.target.template.data["signing_key.pem"]
+          value: '{{ genPrivateKey "ed25519" }}'
+      - equal:
+          path: spec.refreshPolicy
+          value: CreatedOnce
+
+  - it: mounts the generated signing key
+    template: templates/deployment_api.yaml
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.source: externalSecret
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: effector-signing-key
+            secret:
+              secretName: ccf-app-effector-signing-key
+              items:
+                - key: signing_key.pem
+                  path: signing_key.pem

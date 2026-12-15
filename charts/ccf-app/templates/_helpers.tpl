@@ -220,9 +220,10 @@ Name of the ConfigMap holding the operator cedar policies the chart mounts, or e
 
 {{/*
 First-class API settings (agents, worker, playback, artifacts, evidence and evidence batches,
-SSP scope and templates, lineage cache) as an env map for the API ConfigMap. Only set values
-are included, except CCF_STRICT_DISABLE_PUBLIC_AGENT_ENDPOINTS, which defaults to "false". A key that
-api.extraConfig also sets is left to extraConfig, so existing installs that configured it
+SSP scope and templates, lineage cache, database pool, effectors) as an env map for the API
+ConfigMap. Only set values are included, except CCF_STRICT_DISABLE_PUBLIC_AGENT_ENDPOINTS, which
+defaults to "false". The effector settings are included only with api.effectors.enabled. A key
+that api.extraConfig also sets is left to extraConfig, so existing installs that configured it
 there render unchanged.
 */}}
 {{- define "ccf-app.apiSettingsEnv" -}}
@@ -236,7 +237,18 @@ there render unchanged.
 {{- $sspScope := default (dict) $api.sspScope -}}
 {{- $sspTemplates := default (dict) $api.sspTemplates -}}
 {{- $lineage := default (dict) $api.lineage -}}
+{{- $dbPool := default (dict) $api.dbPool -}}
+{{- $effectors := dict -}}
+{{- if include "ccf-app.effectorsEnabled" . -}}
+{{- $effectors = $api.effectors -}}
+{{- end -}}
 {{- $env := dict -}}
+{{- if $effectors -}}
+{{- $_ := set $env "CCF_EFFECTOR_SIGNING_KEY" (include "ccf-app.effectorSigningKeyPath" .) -}}
+{{- if include "ccf-app.effectorSigningKeyNextKey" . -}}
+{{- $_ := set $env "CCF_EFFECTOR_SIGNING_KEY_NEXT" (include "ccf-app.effectorSigningKeyNextPath" .) -}}
+{{- end -}}
+{{- end -}}
 {{- $_ := set $env "CCF_STRICT_DISABLE_PUBLIC_AGENT_ENDPOINTS" (toString (default false $agents.strictDisablePublicEndpoints)) -}}
 {{- $strings := dict
   "CCF_AGENT_INSTANCE_STALE_AFTER" $agents.instanceStaleAfter
@@ -250,7 +262,9 @@ there render unchanged.
   "CCF_SSP_SCOPE_AUTO_FILTERS_SCHEDULE" $sspScope.autoFiltersSchedule
   "CCF_SSP_TEMPLATE_DISCOVERY_SCHEDULE" $sspTemplates.discoverySchedule
   "CCF_SSP_TEMPLATE_STALE_AFTER" $sspTemplates.staleAfter
-  "CCF_LINEAGE_CACHE_TTL" $lineage.cacheTtl -}}
+  "CCF_LINEAGE_CACHE_TTL" $lineage.cacheTtl
+  "CCF_EFFECTOR_DELIVERY_TIMEOUT" $effectors.deliveryTimeout
+  "CCF_EFFECTOR_UPDATE_DEBOUNCE" $effectors.updateDebounce -}}
 {{- range $key, $val := $strings -}}
 {{- if $val -}}
 {{- $_ := set $env $key (toString $val) -}}
@@ -260,7 +274,8 @@ there render unchanged.
   "CCF_AGENT_INSTANCE_PRUNE_ENABLED" $agents.instancePruneEnabled
   "CCF_WORKER_ENABLED" $worker.enabled
   "CCF_PLAYBACK_ENABLED" $playback.enabled
-  "CCF_MANUAL_EVIDENCE_REQUIRE_SUBJECT" $evidence.manualRequireSubject -}}
+  "CCF_MANUAL_EVIDENCE_REQUIRE_SUBJECT" $evidence.manualRequireSubject
+  "CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS" $effectors.allowInsecureWebhooks -}}
 {{- range $key, $val := $bools -}}
 {{- if not (kindIs "invalid" $val) -}}
 {{- $_ := set $env $key (toString $val) -}}
@@ -275,7 +290,13 @@ there render unchanged.
   "CCF_EVIDENCE_BATCH_MAX_ITEMS" $evidenceBatch.maxItems
   "CCF_EVIDENCE_BATCH_CHUNK_SIZE" $evidenceBatch.chunkSize
   "CCF_EVIDENCE_BATCH_WORKERS" $evidenceBatch.workers
-  "CCF_LINEAGE_CACHE_MAX_ENTRIES" $lineage.cacheMaxEntries -}}
+  "CCF_LINEAGE_CACHE_MAX_ENTRIES" $lineage.cacheMaxEntries
+  "CCF_DB_MAX_OPEN_CONNS" $dbPool.maxOpenConns
+  "CCF_DB_MAX_IDLE_CONNS" $dbPool.maxIdleConns
+  "CCF_EFFECTOR_CEL_COST_LIMIT" $effectors.celCostLimit
+  "CCF_EFFECTOR_RULES_WORKERS" $effectors.rulesWorkers
+  "CCF_EFFECTOR_BACKFILL_WORKERS" $effectors.backfillWorkers
+  "CCF_EFFECTOR_DELIVERY_WORKERS" $effectors.deliveryWorkers -}}
 {{- range $key, $val := $ints -}}
 {{- if not (kindIs "invalid" $val) -}}
 {{- $_ := set $env $key (toString (int64 $val)) -}}
@@ -286,6 +307,107 @@ there render unchanged.
 {{- end -}}
 {{- toYaml $env -}}
 {{- end }}
+
+{{/*
+Effectors (api.effectors). "true" when enabled, else empty.
+*/}}
+{{- define "ccf-app.effectorsEnabled" -}}
+{{- $effectors := default (dict) .Values.api.effectors -}}
+{{- if and .Values.api.enabled $effectors.enabled -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Where the effector signing key comes from: existingSecret or externalSecret.
+*/}}
+{{- define "ccf-app.effectorSigningKeySource" -}}
+{{- $signingKey := default (dict) (default (dict) .Values.api.effectors).signingKey -}}
+{{- default "existingSecret" $signingKey.source -}}
+{{- end -}}
+
+{{/*
+Name of the Secret the effector signing key is mounted from.
+*/}}
+{{- define "ccf-app.effectorSigningKeySecret" -}}
+{{- if eq (include "ccf-app.effectorSigningKeySource" .) "externalSecret" -}}
+{{- printf "%s-effector-signing-key" (include "ccf-app.fullname" .) -}}
+{{- else -}}
+{{- (default (dict) .Values.api.effectors.signingKey.existingSecret).name -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Key of the current signing key in that Secret (externalSecret writes signing_key.pem).
+*/}}
+{{- define "ccf-app.effectorSigningKeyKey" -}}
+{{- if eq (include "ccf-app.effectorSigningKeySource" .) "externalSecret" -}}
+signing_key.pem
+{{- else -}}
+{{- default "signing_key.pem" (default (dict) .Values.api.effectors.signingKey.existingSecret).key -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Key of the next signing key (rotation) in that Secret, or empty. existingSecret only.
+*/}}
+{{- define "ccf-app.effectorSigningKeyNextKey" -}}
+{{- if eq (include "ccf-app.effectorSigningKeySource" .) "existingSecret" -}}
+{{- (default (dict) .Values.api.effectors.signingKey.existingSecret).nextKey -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "ccf-app.effectorSigningKeyPath" -}}/var/ccf/effector/signing_key.pem{{- end -}}
+{{- define "ccf-app.effectorSigningKeyNextPath" -}}/var/ccf/effector/signing_key_next.pem{{- end -}}
+
+{{/*
+Fails the render on an effector or database pool configuration the API would refuse, or one
+where rule writes could never work.
+*/}}
+{{- define "ccf-app.validateEffectors" -}}
+{{- $api := .Values.api -}}
+{{- $dbPool := default (dict) $api.dbPool -}}
+{{- if not (kindIs "invalid" $dbPool.maxIdleConns) -}}
+{{- $open := 50 -}}
+{{- if not (kindIs "invalid" $dbPool.maxOpenConns) -}}{{- $open = int64 $dbPool.maxOpenConns -}}{{- end -}}
+{{- if gt (int64 $dbPool.maxIdleConns) (int64 $open) -}}
+{{- fail (printf "api.dbPool.maxIdleConns (%v) must not be above api.dbPool.maxOpenConns (%v, the API default when unset): the API refuses to start" $dbPool.maxIdleConns $open) -}}
+{{- end -}}
+{{- end -}}
+{{- if include "ccf-app.effectorsEnabled" . -}}
+{{- $worker := default (dict) $api.worker -}}
+{{- if and (kindIs "bool" $worker.enabled) (not $worker.enabled) -}}
+{{- fail "api.effectors.enabled needs the worker: the rule engine runs on it, and without it every rule write answers 503. Unset api.worker.enabled or set it to true" -}}
+{{- end -}}
+{{- $source := include "ccf-app.effectorSigningKeySource" . -}}
+{{- if not (has $source (list "existingSecret" "externalSecret")) -}}
+{{- fail (printf "api.effectors.signingKey.source must be existingSecret or externalSecret, got %q" $source) -}}
+{{- end -}}
+{{- if and (eq $source "existingSecret") (not (include "ccf-app.effectorSigningKeySecret" .)) -}}
+{{- fail "api.effectors.enabled needs an Ed25519 signing key: set api.effectors.signingKey.existingSecret.name to a Secret holding one (openssl genpkey -algorithm ed25519 -out signing_key.pem; kubectl create secret generic ccf-effector-signing-key --from-file=signing_key.pem), or use api.effectors.signingKey.source=externalSecret" -}}
+{{- end -}}
+{{- $nextKey := include "ccf-app.effectorSigningKeyNextKey" . -}}
+{{- if and $nextKey (eq $nextKey (include "ccf-app.effectorSigningKeyKey" .)) -}}
+{{- fail "api.effectors.signingKey.existingSecret.nextKey must name a different key than existingSecret.key" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+"true" when the rule engine's rules and backfill workers (plus the sweep) could take the whole
+database pool of a replica, with the API defaults for unset values; the API only logs a warning.
+*/}}
+{{- define "ccf-app.effectorsPoolWarning" -}}
+{{- if include "ccf-app.effectorsEnabled" . -}}
+{{- $effectors := .Values.api.effectors -}}
+{{- $dbPool := default (dict) .Values.api.dbPool -}}
+{{- $open := 50 -}}
+{{- if not (kindIs "invalid" $dbPool.maxOpenConns) -}}{{- $open = int64 $dbPool.maxOpenConns -}}{{- end -}}
+{{- $rules := 20 -}}
+{{- if not (kindIs "invalid" $effectors.rulesWorkers) -}}{{- $rules = int64 $effectors.rulesWorkers -}}{{- end -}}
+{{- $backfill := 2 -}}
+{{- if not (kindIs "invalid" $effectors.backfillWorkers) -}}{{- $backfill = int64 $effectors.backfillWorkers -}}{{- end -}}
+{{- if ge (add $rules $backfill 1) (int64 $open) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
 
 {{/*
 Return the base selector labels for a component.
