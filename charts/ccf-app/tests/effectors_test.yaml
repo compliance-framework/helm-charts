@@ -223,6 +223,16 @@ tests:
       - failedTemplate:
           errorPattern: "nextKey must name a different key"
 
+  - it: rejects a next key with the externalSecret source
+    template: templates/deployment_api.yaml
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.source: externalSecret
+      api.effectors.signingKey.existingSecret.nextKey: next.pem
+    asserts:
+      - failedTemplate:
+          errorPattern: "nextKey only applies to source existingSecret"
+
   - it: rejects effectors with the worker turned off
     template: templates/deployment_api.yaml
     set:

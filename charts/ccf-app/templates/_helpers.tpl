@@ -384,6 +384,9 @@ where rule writes could never work.
 {{- if and (eq $source "existingSecret") (not (include "ccf-app.effectorSigningKeySecret" .)) -}}
 {{- fail "api.effectors.enabled needs an Ed25519 signing key: set api.effectors.signingKey.existingSecret.name to a Secret holding one (openssl genpkey -algorithm ed25519 -out signing_key.pem; kubectl create secret generic ccf-effector-signing-key --from-file=signing_key.pem), or use api.effectors.signingKey.source=externalSecret" -}}
 {{- end -}}
+{{- if and (eq $source "externalSecret") (default (dict) .Values.api.effectors.signingKey.existingSecret).nextKey -}}
+{{- fail "api.effectors.signingKey.existingSecret.nextKey only applies to source existingSecret: the externalSecret key is created once and never rotated. To rotate, move the key to a Secret of your own (source existingSecret) and set nextKey there" -}}
+{{- end -}}
 {{- $nextKey := include "ccf-app.effectorSigningKeyNextKey" . -}}
 {{- if and $nextKey (eq $nextKey (include "ccf-app.effectorSigningKeyKey" .)) -}}
 {{- fail "api.effectors.signingKey.existingSecret.nextKey must name a different key than existingSecret.key" -}}
