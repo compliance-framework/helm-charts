@@ -1,0 +1,29 @@
+lisa-addressed:
+---
+Comment (charts/ccf-agent/README.md:313):
+**[Should-fix] CORE-DOC-001 · User-visible change without documentation**
+
+The Effector Plugins example sets publicUrl: http://ccf-agent.ccf-agents.svc:8443 with no caveat. API 0.23 rejects an http effector base URL (422, internal/service/effector/validate.go CheckBaseURL) unless CCF_EFFECTOR_ALLOW_INSECURE_WEBHOOKS is true, which the API documents as local development only. An operator copying the example can't set the agent's base URL in the UI, so registration never succeeds and the pod never becomes ready.
+
+**Why:** Operators and plugin authors learn about behaviour from docs and READMEs, not from diffs.
+**Fix:** Make the in-cluster example https with agent.effector.tls (a certificate for the Service DNS name, e.g. from cert-manager, whose CA the API trusts through ccf-app api.extraVolumes / the Internal CA section), and say that a plain http URL needs ccf-app api.effectors.allowInsecureWebhooks (development only).
+
+<sub>ccf-review · a7f2696f5d18 · rules@567886e300eb</sub>
+Replies:
+**lisa implementation guidance:** Docs only. In the README Effector Plugins example and the agent.effector.publicUrl comment, use an https in-cluster URL (https://<fullname>.<namespace>.svc:8443) with agent.effector.tls enabled (cert for the Service DNS name, e.g. cert-manager; the API must trust its CA: ccf-app README 'Internal CA certificates'), and state that an http publicUrl needs ccf-app api.effectors.allowInsecureWebhooks=true (development only), since API 0.23 answers 422 to an http base URL otherwise.
+
+<!-- lisa-guidance-posted -->
+---
+Comment (charts/ccf-agent/values.yaml:185):
+**[Should-fix] CORE-DOC-001 · User-visible change without documentation**
+
+Same problem in the publicUrl comment: it offers the in-cluster Service as http://<fullname>.<namespace>.svc:8443.
+
+**Why:** Operators and plugin authors learn about behaviour from docs and READMEs, not from diffs.
+**Fix:** Show https://<fullname>.<namespace>.svc:8443 with tls.enabled.
+
+<sub>ccf-review · 797cba5188ee · rules@567886e300eb</sub>
+Replies:
+**lisa implementation guidance:** Docs only. In the README Effector Plugins example and the agent.effector.publicUrl comment, use an https in-cluster URL (https://<fullname>.<namespace>.svc:8443) with agent.effector.tls enabled (cert for the Service DNS name, e.g. cert-manager; the API must trust its CA: ccf-app README 'Internal CA certificates'), and state that an http publicUrl needs ccf-app api.effectors.allowInsecureWebhooks=true (development only), since API 0.23 answers 422 to an http base URL otherwise.
+
+<!-- lisa-guidance-posted -->
