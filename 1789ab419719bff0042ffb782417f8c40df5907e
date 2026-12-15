@@ -1,0 +1,8 @@
+lisa-design:
+- Effector plugins are opt-in (agent.effector.enabled), per the API design doc (api docs/effectors/operations.md "Decisions: Helm"): an install that sets no new value renders as before apart from appVersion. Companion PR for the API side (ccf-app api.effectors) is separate: the charts release independently and one PR was over the size limit.
+- Render fails unless daemon, API credentials, an enabled effector plugin, an absolute http(s) publicUrl, and a single replica (replicaCount 1, no autoscaling: agent 0.10 supports one replica with effector plugins). Also fails when an enabled effector plugin exists without agent.effector (the agent would refuse to start). agent.effector without any enabled effector plugin fails because the agent then runs no listener and the probes would kill the pod.
+- Probes: startupProbe on /healthz (5 min budget) because the listener starts only after the plugins (downloads included); liveness /healthz; readiness /readyz. agent.effector.probes=false turns the defaults off; explicit livenessProbe/readinessProbe enabled:true win.
+- Service sets publishNotReadyAddresses: the agent answers deliveries itself while starting (503, retried by the API), and stays not ready until an admin sets its base URL; refusing connections would only hide that.
+- Ingress routes only <publicUrl path>/v1/webhook (Exact) by default; /metrics is not exposed publicly. No ServiceMonitor in this PR.
+- Plugins still pass through toYaml unchanged; the schema only documents type/enabled/actions.
+- No chart version bump (release-please does it).
