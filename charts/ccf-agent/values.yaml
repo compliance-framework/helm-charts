@@ -182,8 +182,9 @@ agent:
     port: 8443  # @schema type:integer;minimum:1;maximum:65535
     # Base URL the API delivers to ({publicUrl}/v1/webhook). It must equal the effector base URL
     # an admin sets for this agent in CCF (Admin -> Agents), compared normalised, and be
-    # reachable from the API: the in-cluster Service (http://<fullname>.<namespace>.svc:8443)
-    # or the Ingress host. The API needs https unless it allows insecure webhooks (development).
+    # reachable from the API: the in-cluster Service (https://<fullname>.<namespace>.svc:8443,
+    # with tls below) or the Ingress host. It must be https: the API refuses an http base URL
+    # unless ccf-app api.effectors.allowInsecureWebhooks is true (development only).
     publicUrl: ""  # @schema pattern:^$|^https?://
     # TLS on the listener. Omit (enabled false) when TLS is terminated in front of the agent
     # (Ingress). The Secret is mounted at /tls; a certificate renewed in place is picked up

@@ -309,8 +309,11 @@ agent:
       existingSecret: ccf-agent-credentials
   effector:
     enabled: true
-    # The API delivers to <publicUrl>/v1/webhook. In-cluster, the listener Service:
-    publicUrl: http://ccf-agent.ccf-agents.svc:8443
+    # The API delivers to <publicUrl>/v1/webhook. In-cluster, the listener Service, over TLS:
+    publicUrl: https://ccf-agent.ccf-agents.svc:8443
+    tls:
+      enabled: true
+      existingSecret: ccf-agent-effector-tls   # a certificate for ccf-agent.ccf-agents.svc
   plugins:
     slack:
       type: effector
@@ -341,9 +344,11 @@ then the agent can't register and `/readyz` answers 503; the pod stays not ready
   `/readyz` (ready once registered and the effects fetched). `livenessProbe`/`readinessProbe` with `enabled: true`
   replace the defaults. Turn the defaults off if a remote overlay may disable every effector plugin: the agent then
   stops its listener.
-- **TLS.** Terminate it in front of the agent (Ingress, with an `https` `publicUrl`), or on the listener with
-  `agent.effector.tls` (a `kubernetes.io/tls` Secret, e.g. from cert-manager; renewed certificates are picked up
-  without a restart). The API needs an `https` base URL unless it allows insecure webhooks (development only).
+- **TLS.** The base URL must be `https`: API 0.23 refuses an `http` one (422 when the admin sets it) unless ccf-app
+  `api.effectors.allowInsecureWebhooks` is `true`, which is for development only. Terminate TLS in front of the agent
+  (Ingress, with an `https` `publicUrl`), or on the listener with `agent.effector.tls` (a `kubernetes.io/tls` Secret
+  for the Service DNS name, e.g. from cert-manager; renewed certificates are picked up without a restart). The API must
+  trust the certificate's CA: for a private CA, see the ccf-app README, section Internal CA certificates.
 - **Validation.** Rendering fails unless `agent.daemon` is `true`, API credentials are set, `agent.plugins` holds an
   enabled effector plugin (and, the other way round, an enabled effector plugin needs `agent.effector.enabled`),
   `publicUrl` is an absolute http(s) URL, and the agent runs as **one replica** (`replicaCount: 1`, no autoscaling):
