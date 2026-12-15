@@ -7,3 +7,6 @@ lisa-design:
 - Render fails on: api.worker.enabled explicitly false with effectors (rule writes would 503); dbPool idle > open (the API refuses to start; open defaults to 50 when unset). The workers-vs-pool overlap is only a NOTES warning, matching the API's warning-only behaviour.
 - Filter badges need no values: GET /api/public/badges/{slug}.svg goes through the existing /api/ ingress path.
 - No chart version bump (release-please does it); appVersion/image tag bumps follow the ccf-bump format (#55).
+
+lisa-selfreview:
+[{"rule_id":"CORE-INPUT-001","path":"charts/ccf-app/templates/_helpers.tpl","line":356,"symbol":"ccf-app.effectorSigningKeyNextKey","title":"nextKey is silently ignored with signingKey.source externalSecret","body":"api.effectors.signingKey.existingSecret.nextKey only applies to existingSecret; with source externalSecret it is dropped without a word, so an operator who thinks a rotation is in progress has none.","fix":"Fail the render when nextKey is set and source is externalSecret, naming the fix."}]
