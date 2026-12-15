@@ -64,6 +64,15 @@ helm install ccf-agent ./ccf-agent \
 | `agent.api.auth.clientId.secretKeyRef` | Key in `existingSecret` holding the client ID | `""` (`CCF_API_AUTH_CLIENT_ID`) |
 | `agent.api.auth.clientSecret.value` | Client secret value | `""` |
 | `agent.api.auth.clientSecret.secretKeyRef` | Key in `existingSecret` holding the client secret | `""` (`CCF_API_AUTH_CLIENT_SECRET`) |
+| `agent.effector.enabled` | Render the `effector` block, listener port, Service and probes ([Effector Plugins](#effector-plugins)) | `false` |
+| `agent.effector.port` | Listener port (`effector.listen: 0.0.0.0:<port>`) | `8443` |
+| `agent.effector.publicUrl` | `effector.public_url`: base URL the API delivers to, equal to the base URL an admin sets for the agent | `""` |
+| `agent.effector.tls.enabled` / `existingSecret` / `certKey` / `keyKey` | TLS on the listener from a `kubernetes.io/tls` Secret mounted at `/tls` | `false` / `""` / `tls.crt` / `tls.key` |
+| `agent.effector.staleAfter` | `effector.stale_after` | `""` (agent default `15m`) |
+| `agent.effector.defaults.onStale` / `reconcileInterval` / `targetsRefresh` | `effector.defaults.*` | `""` (agent defaults `keep` / `10m` / `15m`) |
+| `agent.effector.probes` | Default startup/liveness (`/healthz`) and readiness (`/readyz`) probes on the listener | `true` |
+| `agent.effector.service.type` / `port` / `annotations` / `labels` | Listener Service | `ClusterIP` / `8443` / `{}` / `{}` |
+| `agent.effector.ingress.enabled` / `className` / `host` / `paths` / `tls` | Listener Ingress; default host and path from `publicUrl` (`/v1/webhook`, `Exact`) | `false` |
 
 ### Agent State
 
@@ -130,7 +139,7 @@ the same restrictions.
 Every replica of a release gets the same configuration and the same API key, so the replicas write the **same
 evidence streams** (the `_agent` label is the key's `client_id`, or a hash of the configuration without credentials)
 and each replica runs every plugin. To split work, install one release per set of plugins, each with its own key.
-`replicaCount` and `autoscaling` remain available.
+`replicaCount` and `autoscaling` remain available, except with effector plugins (one replica only, see below).
 
 ### Plugin Configuration
 
@@ -285,6 +294,64 @@ agent:
 `remote_config` is set locally only: an overlay that tries to change it (or `api` or `daemon`) is rejected. See the
 agent's [configuration docs](https://github.com/compliance-framework/agent/blob/main/docs/configuration.md#remote-configuration)
 for how changes are classified as safe, unsafe or forbidden.
+
+### Effector Plugins
+
+Agent 0.10 (with API 0.23) can run **effector plugins**: plugins with `type: effector` that act on effects the CCF API
+delivers (post a Slack message, ...) instead of collecting evidence. The API side is opt-in in the ccf-app chart
+(`api.effectors.enabled`, with an Ed25519 signing key). On the agent:
+
+```yaml
+agent:
+  api:
+    auth:
+      enabled: true                       # required: effectors register and fetch effects as the agent
+      existingSecret: ccf-agent-credentials
+  effector:
+    enabled: true
+    # The API delivers to <publicUrl>/v1/webhook. In-cluster, the listener Service:
+    publicUrl: http://ccf-agent.ccf-agents.svc:8443
+  plugins:
+    slack:
+      type: effector
+      source: ghcr.io/compliance-framework/effector-slack-notify:1.0.0
+      config:
+        bot_token: ${env:SLACK_BOT_TOKEN}  # from secretRefs
+      actions:
+        notify-platform:
+          effect: notify
+          targets:
+            include: ["slack-channel:#platform"]
+secretRefs:
+  - name: slack-bot
+    keys:
+      - envName: SLACK_BOT_TOKEN
+        secretKey: token
+```
+
+Then, in the CCF UI under Admin -> Agents, set the agent's effector base URL to `publicUrl` (compared normalised). Until
+then the agent can't register and `/readyz` answers 503; the pod stays not ready.
+
+- **What the chart renders.** The `effector` block (`listen`, `public_url`, and only the optional keys you set), a
+  container port and a Service named `effector` (`publishNotReadyAddresses`: the agent answers deliveries itself while
+  it starts, with a 503 the API retries), and an optional Ingress. The listener also serves `/healthz`, `/readyz` and
+  Prometheus `/metrics` (`ccf_effector_*`); the Ingress routes only the delivery path by default.
+- **Probes.** With `agent.effector.probes` (default `true`): a startup probe on `/healthz` (up to 5 minutes, as the
+  listener starts once the plugins have started, downloads included), liveness on `/healthz` and readiness on
+  `/readyz` (ready once registered and the effects fetched). `livenessProbe`/`readinessProbe` with `enabled: true`
+  replace the defaults. Turn the defaults off if a remote overlay may disable every effector plugin: the agent then
+  stops its listener.
+- **TLS.** Terminate it in front of the agent (Ingress, with an `https` `publicUrl`), or on the listener with
+  `agent.effector.tls` (a `kubernetes.io/tls` Secret, e.g. from cert-manager; renewed certificates are picked up
+  without a restart). The API needs an `https` base URL unless it allows insecure webhooks (development only).
+- **Validation.** Rendering fails unless `agent.daemon` is `true`, API credentials are set, `agent.plugins` holds an
+  enabled effector plugin (and, the other way round, an enabled effector plugin needs `agent.effector.enabled`),
+  `publicUrl` is an absolute http(s) URL, and the agent runs as **one replica** (`replicaCount: 1`, no autoscaling):
+  agent 0.10 supports a single replica with effector plugins. The default `Recreate` strategy and the 45s grace period
+  (the agent drains in-flight calls within 30s) fit.
+
+Check a configuration before deploying with `ccf-agent validate --config agent.yaml` (see the agent's
+[configuration docs](https://github.com/compliance-framework/agent/blob/main/docs/configuration.md#effector-plugins)).
 
 ### Secret References
 

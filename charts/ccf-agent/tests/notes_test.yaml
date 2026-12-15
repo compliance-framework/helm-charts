@@ -59,3 +59,14 @@ tests:
           pattern: "Enabled: false"
       - matchRegexRaw:
           pattern: "agent.hostname is deprecated"
+
+  - it: tells the operator to set the effector base URL
+    values:
+      - values/effector.yaml
+    asserts:
+      - matchRegexRaw:
+          pattern: "Effector plugins: on. The listener serves deliveries on port 8443"
+      - matchRegexRaw:
+          pattern: "set this agent's effector base URL to\\s+https://agent.example.com"
+      - matchRegexRaw:
+          pattern: "slack:\\s+Type: effector \\(1 actions\\)"

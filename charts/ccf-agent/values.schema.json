@@ -73,6 +73,131 @@
                 "daemon": {
                     "type": "boolean"
                 },
+                "effector": {
+                    "type": "object",
+                    "properties": {
+                        "defaults": {
+                            "type": "object",
+                            "properties": {
+                                "onStale": {
+                                    "type": "string",
+                                    "enum": [
+                                        "",
+                                        "keep"
+                                    ]
+                                },
+                                "reconcileInterval": {
+                                    "type": "string",
+                                    "pattern": "^$|^([0-9]*[.]?[0-9]+(ns|us|µs|ms|s|m|h))+$"
+                                },
+                                "targetsRefresh": {
+                                    "type": "string",
+                                    "pattern": "^$|^([0-9]*[.]?[0-9]+(ns|us|µs|ms|s|m|h))+$"
+                                }
+                            }
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "ingress": {
+                            "type": "object",
+                            "properties": {
+                                "annotations": {
+                                    "type": "object"
+                                },
+                                "className": {
+                                    "type": "string"
+                                },
+                                "enabled": {
+                                    "type": "boolean"
+                                },
+                                "host": {
+                                    "type": "string"
+                                },
+                                "labels": {
+                                    "type": "object"
+                                },
+                                "paths": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "path": {
+                                                "type": "string"
+                                            },
+                                            "pathType": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    }
+                                },
+                                "tls": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object"
+                                    }
+                                }
+                            }
+                        },
+                        "port": {
+                            "type": "integer",
+                            "maximum": 65535,
+                            "minimum": 1
+                        },
+                        "probes": {
+                            "type": "boolean"
+                        },
+                        "publicUrl": {
+                            "type": "string",
+                            "pattern": "^$|^https?://"
+                        },
+                        "service": {
+                            "type": "object",
+                            "properties": {
+                                "annotations": {
+                                    "type": "object"
+                                },
+                                "labels": {
+                                    "type": "object"
+                                },
+                                "port": {
+                                    "type": "integer",
+                                    "maximum": 65535,
+                                    "minimum": 1
+                                },
+                                "type": {
+                                    "type": "string",
+                                    "enum": [
+                                        "ClusterIP",
+                                        "NodePort",
+                                        "LoadBalancer"
+                                    ]
+                                }
+                            }
+                        },
+                        "staleAfter": {
+                            "type": "string",
+                            "pattern": "^$|^([0-9]*[.]?[0-9]+(ns|us|µs|ms|s|m|h))+$"
+                        },
+                        "tls": {
+                            "type": "object",
+                            "properties": {
+                                "certKey": {
+                                    "type": "string"
+                                },
+                                "enabled": {
+                                    "type": "boolean"
+                                },
+                                "existingSecret": {
+                                    "type": "string"
+                                },
+                                "keyKey": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
                 "hostname": {
                     "type": "string"
                 },

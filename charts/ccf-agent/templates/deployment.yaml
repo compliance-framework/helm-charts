@@ -1,5 +1,6 @@
 {{- include "ccf-agent.validateAuthConfig" . }}
 {{- include "ccf-agent.validateInstanceId" . }}
+{{- include "ccf-agent.validateEffector" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -52,6 +53,12 @@ spec:
           {{- toYaml .Values.securityContext | nindent 12 }}
         image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
         imagePullPolicy: {{ .Values.image.pullPolicy }}
+        {{- if include "ccf-agent.effectorEnabled" . }}
+        ports:
+          - name: effector
+            containerPort: {{ .Values.agent.effector.port }}
+            protocol: TCP
+        {{- end }}
         command:
           - "./concom"
           - "agent"
@@ -95,16 +102,51 @@ spec:
             mountPath: /app/.compliance-framework
           - name: tmp
             mountPath: /tmp
+          {{- if and (include "ccf-agent.effectorEnabled" .) .Values.agent.effector.tls.enabled }}
+          - name: effector-tls
+            mountPath: /tls
+            readOnly: true
+          {{- end }}
           {{- with .Values.volumeMounts }}
           {{- toYaml . | nindent 10 }}
           {{- end }}
+        {{- $effectorProbes := and (include "ccf-agent.effectorEnabled" .) .Values.agent.effector.probes }}
+        {{- $probeScheme := "HTTP" }}
+        {{- if and $effectorProbes .Values.agent.effector.tls.enabled }}
+        {{- $probeScheme = "HTTPS" }}
+        {{- end }}
+        {{- if and $effectorProbes (not .Values.livenessProbe.enabled) }}
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: effector
+            scheme: {{ $probeScheme }}
+          periodSeconds: 5
+          failureThreshold: 60
+        {{- end }}
         {{- if .Values.livenessProbe.enabled }}
         livenessProbe:
           {{- toYaml (omit .Values.livenessProbe "enabled") | nindent 12 }}
+        {{- else if $effectorProbes }}
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: effector
+            scheme: {{ $probeScheme }}
+          periodSeconds: 10
+          failureThreshold: 3
         {{- end }}
         {{- if .Values.readinessProbe.enabled }}
         readinessProbe:
           {{- toYaml (omit .Values.readinessProbe "enabled") | nindent 12 }}
+        {{- else if $effectorProbes }}
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: effector
+            scheme: {{ $probeScheme }}
+          periodSeconds: 10
+          failureThreshold: 3
         {{- end }}
       volumes:
         - name: config
@@ -114,6 +156,11 @@ spec:
           emptyDir: {}
         - name: ccf-tmp
           emptyDir: {}
+        {{- if and (include "ccf-agent.effectorEnabled" .) .Values.agent.effector.tls.enabled }}
+        - name: effector-tls
+          secret:
+            secretName: {{ .Values.agent.effector.tls.existingSecret }}
+        {{- end }}
         {{- with .Values.volumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

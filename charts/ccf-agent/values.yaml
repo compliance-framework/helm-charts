@@ -167,6 +167,70 @@ agent:
     # null leaves the agent default (false).
     allowLocalSources: null  # @schema type:[boolean, null]
 
+  # Effector plugins (agent 0.10+, API 0.23+): plugins with `type: effector` in agent.plugins
+  # act on effects the CCF API delivers (post a Slack message, ...) instead of collecting
+  # evidence. Off by default. With enabled true the chart renders the agent's `effector` block,
+  # a container port and Service for its listener (deliveries on POST /v1/webhook, /healthz,
+  # /readyz, Prometheus /metrics), optional Ingress, and probes. Rendering fails unless
+  # agent.daemon is true, API credentials are set (agent.api.auth), agent.plugins holds an
+  # enabled effector plugin, publicUrl is set, and the agent runs as one replica (replicaCount 1,
+  # no autoscaling: agent 0.10 supports a single replica with effector plugins). The API side
+  # needs ccf-app api.effectors.enabled.
+  effector:
+    enabled: false
+    # Port of the listener (`listen: 0.0.0.0:<port>`) and of the container port "effector".
+    port: 8443  # @schema type:integer;minimum:1;maximum:65535
+    # Base URL the API delivers to ({publicUrl}/v1/webhook). It must equal the effector base URL
+    # an admin sets for this agent in CCF (Admin -> Agents), compared normalised, and be
+    # reachable from the API: the in-cluster Service (http://<fullname>.<namespace>.svc:8443)
+    # or the Ingress host. The API needs https unless it allows insecure webhooks (development).
+    publicUrl: ""  # @schema pattern:^$|^https?://
+    # TLS on the listener. Omit (enabled false) when TLS is terminated in front of the agent
+    # (Ingress). The Secret is mounted at /tls; a certificate renewed in place is picked up
+    # without a restart.
+    tls:
+      enabled: false
+      # A kubernetes.io/tls Secret (e.g. from cert-manager).
+      existingSecret: ""
+      certKey: tls.crt
+      keyKey: tls.key
+    # The agent counts as stale when its own API calls fail for this long (agent default 15m).
+    staleAfter: ""  # @schema pattern:^$|^([0-9]*[.]?[0-9]+(ns|us|µs|ms|s|m|h))+$
+    # Defaults for every effector plugin (each can override them).
+    defaults:
+      # What to do with effects when stale; only keep exists (agent default keep).
+      onStale: ""  # @schema enum:["", keep]
+      # How often each plugin is reconciled against every effect it holds, at least 1m (agent
+      # default 10m).
+      reconcileInterval: ""  # @schema pattern:^$|^([0-9]*[.]?[0-9]+(ns|us|µs|ms|s|m|h))+$
+      # agent default 15m.
+      targetsRefresh: ""  # @schema pattern:^$|^([0-9]*[.]?[0-9]+(ns|us|µs|ms|s|m|h))+$
+    # Default probes on the listener (HTTPS with tls.enabled): startup and liveness on /healthz
+    # (the listener starts once the plugins have started, after any download), readiness on
+    # /readyz (200 once the agent has registered with the API and fetched its effects; until an
+    # admin sets the agent's base URL it stays 503). livenessProbe/readinessProbe with
+    # enabled: true override them. Set false when a remote overlay may disable every effector
+    # plugin: the listener then stops and /healthz would fail.
+    probes: true
+    service:
+      type: ClusterIP  # @schema enum:[ClusterIP, NodePort, LoadBalancer]
+      port: 8443  # @schema type:integer;minimum:1;maximum:65535
+      annotations: {}
+      labels: {}
+    # Expose the listener to an API outside the cluster. Only the delivery path is routed by
+    # default (not /metrics). TLS terminated here: leave tls.enabled false, use an https publicUrl.
+    ingress:
+      enabled: false
+      className: ""
+      annotations: {}
+      labels: {}
+      # Default: the host of publicUrl.
+      host: ""
+      # Default: <publicUrl path>/v1/webhook, Exact. A publicUrl with a path needs the
+      # controller to strip it (the agent serves /v1/webhook): set paths and annotations then.
+      paths: []  # @schema item:object;itemProperties:{"path":{"type":"string"},"pathType":{"type":"string"}}
+      tls: []  # @schema item:object
+
   # API configuration
   api:
     # URL of the CCF API server
@@ -192,9 +256,13 @@ agent:
       clientSecret:
         value: ""  # if set, we use this value
         secretKeyRef: ""  # key in existingSecret; defaults to CCF_API_AUTH_CLIENT_SECRET
-  # Plugin configurations
-  # Each plugin can have: schedule, source, policies, config, labels
-  # Example:
+  # Plugin configurations, rendered as is into the agent's plugins block.
+  # A collector plugin (the default type) can have: schedule, source, policies, config, labels.
+  # An effector plugin (type: effector, needs agent.effector) has source, config and actions, and
+  # optionally apply_timeout, reconcile_timeout, reconcile_interval, max_concurrency, on_stale; it
+  # may not set schedule or policies. Any plugin can be turned off with enabled: false. See the
+  # agent's docs/configuration.md, "Effector plugins".
+  # Example (collector):
   #   jira:
   #     schedule: "*/5 * * * *"
   #     source: ghcr.io/compliance-framework/plugin-jira:v0.1.1
@@ -206,11 +274,32 @@ agent:
   #     labels:
   #       tier: change-management
   #       team: ccf
+  # Example (effector; SLACK_BOT_TOKEN from secretRefs):
+  #   slack:
+  #     type: effector
+  #     source: ghcr.io/compliance-framework/effector-slack-notify:1.0.0
+  #     config:
+  #       bot_token: ${env:SLACK_BOT_TOKEN}
+  #     actions:
+  #       notify-platform:
+  #         effect: notify
+  #         targets:
+  #           include: ["slack-channel:#platform"]
   # @schema
   # description: Plugin configurations - map of plugin name to plugin configuration
   # additionalProperties:
   #   type: object
   #   properties:
+  #     type:
+  #       type: string
+  #       description: Plugin type, collector (the default) or effector
+  #       enum: [collector, effector]
+  #     enabled:
+  #       type: boolean
+  #       description: false turns the plugin off
+  #     actions:
+  #       type: object
+  #       description: Effector actions (effector plugins only), map of action name to action
   #     schedule:
   #       type: string
   #       description: Cron schedule for plugin execution

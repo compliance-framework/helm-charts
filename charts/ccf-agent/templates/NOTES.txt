@@ -37,12 +37,26 @@ CCF_API_AUTH_CLIENT_ID and CCF_API_AUTH_CLIENT_SECRET, and set:
   agent.api.auth.existingSecret=<secret name>
 {{- end }}
 
+{{- if include "ccf-agent.effectorEnabled" . }}
+
+Effector plugins: on. The listener serves deliveries on port {{ .Values.agent.effector.port }}
+(POST /v1/webhook; /healthz, /readyz, /metrics), Service {{ include "ccf-agent.fullname" . }}:{{ .Values.agent.effector.service.port }}.
+  In the CCF UI, under Admin -> Agents, set this agent's effector base URL to
+    {{ .Values.agent.effector.publicUrl }}
+  The agent stays not ready (/readyz 503) until it is set: registration needs it. The API side
+  needs ccf-app api.effectors.enabled.
+{{- end }}
+
 {{- if .Values.agent.plugins }}
 
 Configured Plugins:
 {{- range $name, $config := .Values.agent.plugins }}
   - {{ $name }}:
+{{- if eq (toString $config.type) "effector" }}
+      Type: effector ({{ len (default (dict) $config.actions) }} actions)
+{{- else }}
       Schedule: {{ $config.schedule | default "not set" }}
+{{- end }}
       Source: {{ $config.source | default "not set" }}
 {{- if and (hasKey $config "enabled") (not $config.enabled) }}
       Enabled: false (no schedule, no download, still reported)
