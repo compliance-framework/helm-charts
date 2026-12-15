@@ -1,0 +1,2 @@
+lisa-addressed:
+- CORE-INPUT-001: api.effectors.signingKey.existingSecret.nextKey with source externalSecret now fails the render (was silently ignored); test added.
