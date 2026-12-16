@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/compliance-framework/helm-charts/compare/ccf-app-v0.11.0...ccf-app-v0.12.0) (2026-12-16)
+
+
+### Features
+
+* **ccf-app:** effectors and API 0.23 settings; bump api to v0.23.0, ui to v2.16.0 ([#77](https://github.com/compliance-framework/helm-charts/issues/77)) ([61525db](https://github.com/compliance-framework/helm-charts/commit/61525dbf2b677413f303f7a1db3bf266f979df42))
+
 ## [0.11.0](https://github.com/compliance-framework/helm-charts/compare/ccf-app-v0.10.1...ccf-app-v0.11.0) (2026-12-02)
 
 
