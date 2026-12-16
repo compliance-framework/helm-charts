@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/compliance-framework/helm-charts/compare/ccf-agent-v0.5.2...ccf-agent-v0.6.0) (2026-12-16)
+
+
+### Features
+
+* **ccf-agent:** effector plugins; bump agent to v0.10.0 ([#78](https://github.com/compliance-framework/helm-charts/issues/78)) ([92e8b63](https://github.com/compliance-framework/helm-charts/commit/92e8b63bdc350bd33d64bb4df66175c8f023027c))
+
 ## [0.5.2](https://github.com/compliance-framework/helm-charts/compare/ccf-agent-v0.5.1...ccf-agent-v0.5.2) (2026-12-02)
 
 
