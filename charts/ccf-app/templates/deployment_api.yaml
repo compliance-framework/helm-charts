@@ -219,6 +219,11 @@ spec:
               subPath: slack.yaml
               readOnly: true
             {{- end }}
+            {{- if include "ccf-app.effectorsEnabled" . }}
+            - mountPath: /var/ccf/effector/
+              name: effector-signing-key
+              readOnly: true
+            {{- end }}
             {{- include "ccf-app.apiAuthzVolumeMount" . | nindent 12 }}
             {{- if include "ccf-app.cedarPoliciesConfigMap" . }}
             - mountPath: {{ include "ccf-app.cedarPolicyDir" . }}
@@ -403,6 +408,18 @@ spec:
         - name: api-slack-config
           configMap:
             name: {{ include "ccf-app.fullname" . }}-api-slack
+        {{- end }}
+        {{- if include "ccf-app.effectorsEnabled" . }}
+        - name: effector-signing-key
+          secret:
+            secretName: {{ include "ccf-app.effectorSigningKeySecret" . }}
+            items:
+              - key: {{ include "ccf-app.effectorSigningKeyKey" . }}
+                path: signing_key.pem
+              {{- with (include "ccf-app.effectorSigningKeyNextKey" .) }}
+              - key: {{ . }}
+                path: signing_key_next.pem
+              {{- end }}
         {{- end }}
         - name: api-authz-config
           configMap:

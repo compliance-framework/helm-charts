@@ -68,3 +68,29 @@ tests:
           pattern: "api.jwt.source=inMemory \\(development only\\)"
       - matchRegexRaw:
           pattern: "derived from devSecrets.seed"
+
+  - it: says nothing about effectors by default
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "Effectors are on"
+
+  - it: explains the agent side when effectors are on
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.existingSecret.name: ccf-effector-signing-key
+    asserts:
+      - matchRegexRaw:
+          pattern: "Effectors are on \\(api.effectors.enabled\\): the API signs deliveries with the Ed25519 key in\\s+Secret ccf-effector-signing-key \\(key signing_key.pem\\)"
+      - matchRegexRaw:
+          pattern: "set that agent's effector base URL"
+      - notMatchRegexRaw:
+          pattern: "can take every connection"
+
+  - it: warns when the rule engine workers can take the whole database pool
+    set:
+      api.effectors.enabled: true
+      api.effectors.signingKey.existingSecret.name: ccf-effector-signing-key
+      api.dbPool.maxOpenConns: 20
+    asserts:
+      - matchRegexRaw:
+          pattern: "WARNING: the rule engine's rules and backfill workers"

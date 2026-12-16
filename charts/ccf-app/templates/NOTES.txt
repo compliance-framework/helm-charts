@@ -105,3 +105,18 @@ DEPRECATED: generated credentials ({{ . }}).
   copy recipe keeps the current values) or, for fresh installs only, externalSecret (External
   Secrets Operator). See the README, section Credentials.
 {{- end }}
+{{- if include "ccf-app.effectorsEnabled" . }}
+
+Effectors are on (api.effectors.enabled): the API signs deliveries with the Ed25519 key in
+Secret {{ include "ccf-app.effectorSigningKeySecret" . }} (key {{ include "ccf-app.effectorSigningKeyKey" . }}).
+  Run effector plugins in an agent with the ccf-agent chart (agent.effector.enabled=true and an
+  effector plugin), then, in the UI under Admin -> Agents, set that agent's effector base URL
+  to the agent's agent.effector.publicUrl: the API delivers to <base URL>/v1/webhook.
+{{- if include "ccf-app.effectorsPoolWarning" . }}
+
+WARNING: the rule engine's rules and backfill workers (api.effectors.rulesWorkers +
+backfillWorkers + 1) can take every connection of a replica's database pool
+(api.dbPool.maxOpenConns), starving HTTP requests. Raise api.dbPool.maxOpenConns, within
+PostgreSQL's max_connections across every replica, or lower the workers.
+{{- end }}
+{{- end }}
