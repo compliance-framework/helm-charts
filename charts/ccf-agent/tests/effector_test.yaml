@@ -1,0 +1,283 @@
+suite: effector plugins
+templates:
+  - templates/configmap.yaml
+  - templates/deployment.yaml
+  - templates/service.yaml
+  - templates/ingress.yaml
+release:
+  name: ccf-agent
+  namespace: default
+values:
+  - values/effector.yaml
+
+tests:
+  - it: renders no effector block, port, probes or Service by default
+    set:
+      agent.effector.enabled: false
+      agent.plugins: null
+    asserts:
+      - notMatchRegex:
+          path: data["config.yml"]
+          pattern: "effector:"
+        template: templates/configmap.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].ports
+        template: templates/deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe
+        template: templates/deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe
+        template: templates/deployment.yaml
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe
+        template: templates/deployment.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/service.yaml
+      - hasDocuments:
+          count: 0
+        template: templates/ingress.yaml
+
+  - it: renders the effector block with only the keys that are set
+    template: templates/configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.yml"]
+          pattern: "effector:\n  listen: \"0.0.0.0:8443\"\n  public_url: \"https://agent.example.com\"\nplugins:"
+      - notMatchRegex:
+          path: data["config.yml"]
+          pattern: "tls:|stale_after|defaults:"
+      - matchRegex:
+          path: data["config.yml"]
+          pattern: "type: effector"
+
+  - it: renders tls, stale_after and defaults
+    template: templates/configmap.yaml
+    set:
+      agent.effector.port: 9443
+      agent.effector.tls.enabled: true
+      agent.effector.tls.existingSecret: agent-tls
+      agent.effector.staleAfter: 20m
+      agent.effector.defaults.onStale: keep
+      agent.effector.defaults.reconcileInterval: 5m
+      agent.effector.defaults.targetsRefresh: 30m
+    asserts:
+      - matchRegex:
+          path: data["config.yml"]
+          pattern: "listen: \"0.0.0.0:9443\""
+      - matchRegex:
+          path: data["config.yml"]
+          pattern: "tls:\n    cert: \"/tls/tls.crt\"\n    key: \"/tls/tls.key\""
+      - matchRegex:
+          path: data["config.yml"]
+          pattern: "stale_after: \"20m\""
+      - matchRegex:
+          path: data["config.yml"]
+          pattern: "defaults:\n    on_stale: \"keep\"\n    reconcile_interval: \"5m\"\n    targets_refresh: \"30m\""
+
+  - it: exposes the listener port and probes it
+    template: templates/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: effector
+            containerPort: 8443
+            protocol: TCP
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value:
+            path: /healthz
+            port: effector
+            scheme: HTTP
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /healthz
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /readyz
+
+  - it: probes over HTTPS and mounts the certificate with tls
+    template: templates/deployment.yaml
+    set:
+      agent.effector.tls.enabled: true
+      agent.effector.tls.existingSecret: agent-tls
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.scheme
+          value: HTTPS
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: effector-tls
+            mountPath: /tls
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: effector-tls
+            secret:
+              secretName: agent-tls
+
+  - it: lets explicit probes win and can turn the defaults off
+    template: templates/deployment.yaml
+    set:
+      agent.effector.probes: false
+      readinessProbe:
+        enabled: true
+        tcpSocket:
+          port: effector
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].startupProbe
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            tcpSocket:
+              port: effector
+
+  - it: renders the listener Service
+    template: templates/service.yaml
+    set:
+      agent.effector.service.type: LoadBalancer
+      agent.effector.service.port: 443
+      agent.effector.service.annotations:
+        a: b
+    asserts:
+      - equal:
+          path: metadata.name
+          value: ccf-agent
+      - equal:
+          path: spec.type
+          value: LoadBalancer
+      - equal:
+          path: spec.publishNotReadyAddresses
+          value: true
+      - equal:
+          path: spec.ports[0]
+          value:
+            name: effector
+            port: 443
+            targetPort: effector
+            protocol: TCP
+      - equal:
+          path: metadata.annotations.a
+          value: b
+
+  - it: routes only the delivery path of publicUrl through the Ingress
+    template: templates/ingress.yaml
+    set:
+      agent.effector.publicUrl: https://agents.example.com/platform
+      agent.effector.ingress.enabled: true
+      agent.effector.ingress.className: nginx
+    asserts:
+      - equal:
+          path: spec.ingressClassName
+          value: nginx
+      - equal:
+          path: spec.rules[0].host
+          value: agents.example.com
+      - equal:
+          path: spec.rules[0].http.paths
+          value:
+            - path: /platform/v1/webhook
+              pathType: Exact
+              backend:
+                service:
+                  name: ccf-agent
+                  port:
+                    name: effector
+
+  - it: takes the Ingress host and paths from values
+    template: templates/ingress.yaml
+    set:
+      agent.effector.ingress.enabled: true
+      agent.effector.ingress.host: other.example.com
+      agent.effector.ingress.paths:
+        - path: /v1
+          pathType: Prefix
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: other.example.com
+      - equal:
+          path: spec.rules[0].http.paths[0].path
+          value: /v1
+      - equal:
+          path: spec.rules[0].http.paths[0].pathType
+          value: Prefix
+
+  - it: rejects an enabled effector plugin without agent.effector
+    template: templates/deployment.yaml
+    set:
+      agent.effector.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "agent.plugins slack: an enabled effector plugin"
+
+  - it: accepts a disabled effector plugin without agent.effector
+    template: templates/deployment.yaml
+    set:
+      agent.effector.enabled: false
+      agent.plugins.slack.enabled: false
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: rejects agent.effector without an enabled effector plugin
+    template: templates/deployment.yaml
+    set:
+      agent.plugins.slack.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs an enabled effector plugin"
+
+  - it: rejects a one-shot agent
+    template: templates/deployment.yaml
+    set:
+      agent.daemon: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs agent.daemon=true"
+
+  - it: rejects an anonymous agent
+    template: templates/deployment.yaml
+    set:
+      agent.api.auth.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs API credentials"
+
+  - it: requires publicUrl
+    template: templates/deployment.yaml
+    set:
+      agent.effector.publicUrl: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "agent.effector.publicUrl is required"
+
+  - it: rejects more than one replica
+    template: templates/deployment.yaml
+    set:
+      replicaCount: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs a single replica"
+
+  - it: rejects autoscaling
+    template: templates/deployment.yaml
+    set:
+      autoscaling.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "needs a single replica"
+
+  - it: requires the TLS Secret
+    template: templates/deployment.yaml
+    set:
+      agent.effector.tls.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "tls.enabled needs agent.effector.tls.existingSecret"

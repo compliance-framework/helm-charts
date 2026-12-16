@@ -247,3 +247,108 @@ inline values
 {{- end -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+"true" when agent.effector.enabled, else empty.
+*/}}
+{{- define "ccf-agent.effectorEnabled" -}}
+{{- $effector := default (dict) .Values.agent.effector -}}
+{{- if $effector.enabled -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Names of the enabled effector plugins in agent.plugins (type effector, enabled not false), as
+a JSON list.
+*/}}
+{{- define "ccf-agent.enabledEffectorPlugins" -}}
+{{- $names := list -}}
+{{- range $name, $plugin := (default (dict) .Values.agent.plugins) -}}
+{{- $plugin = default (dict) $plugin -}}
+{{- if and (eq (toString $plugin.type) "effector") (not (and (hasKey $plugin "enabled") (eq (toString $plugin.enabled) "false"))) -}}
+{{- $names = append $names $name -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $names -}}
+{{- end -}}
+
+{{/*
+Fails the render on an effector setup the agent refuses at startup, or one the chart can't
+serve (more than one replica).
+*/}}
+{{- define "ccf-agent.validateEffector" -}}
+{{- $plugins := include "ccf-agent.enabledEffectorPlugins" . | fromJsonArray -}}
+{{- if not (include "ccf-agent.effectorEnabled" .) -}}
+{{- if $plugins -}}
+{{- fail (printf "agent.plugins %s: an enabled effector plugin (type: effector) needs agent.effector.enabled=true and agent.effector.publicUrl (or set enabled: false on the plugin)" (join ", " $plugins)) -}}
+{{- end -}}
+{{- else -}}
+{{- $effector := .Values.agent.effector -}}
+{{- if not $plugins -}}
+{{- fail "agent.effector.enabled needs an enabled effector plugin (type: effector) in agent.plugins: without one the agent runs no listener" -}}
+{{- end -}}
+{{- if not .Values.agent.daemon -}}
+{{- fail "agent.effector.enabled needs agent.daemon=true: effector plugins are long-lived processes" -}}
+{{- end -}}
+{{- if not (include "ccf-agent.authSource" .) -}}
+{{- fail "agent.effector.enabled needs API credentials (agent.api.auth): effector plugins register their actions and fetch effects as the agent" -}}
+{{- end -}}
+{{- if not $effector.publicUrl -}}
+{{- fail "agent.effector.publicUrl is required with agent.effector.enabled: the base URL the API delivers to, equal to the effector base URL an admin sets for this agent in CCF" -}}
+{{- end -}}
+{{- if not (regexMatch "^https?://[^/?#]+" $effector.publicUrl) -}}
+{{- fail (printf "agent.effector.publicUrl %q must be an absolute http(s) URL" $effector.publicUrl) -}}
+{{- end -}}
+{{- if or .Values.autoscaling.enabled (ne (int .Values.replicaCount) 1) -}}
+{{- fail "agent.effector.enabled needs a single replica (replicaCount 1, autoscaling.enabled false): agent 0.10 supports one replica with effector plugins" -}}
+{{- end -}}
+{{- $tls := default (dict) $effector.tls -}}
+{{- if and $tls.enabled (not $tls.existingSecret) -}}
+{{- fail "agent.effector.tls.enabled needs agent.effector.tls.existingSecret (a kubernetes.io/tls Secret)" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The agent's effector block (config.yml), only the keys that are set besides listen and public_url.
+*/}}
+{{- define "ccf-agent.effectorConfig" -}}
+{{- $effector := .Values.agent.effector -}}
+{{- $tls := default (dict) $effector.tls -}}
+{{- $defaults := default (dict) $effector.defaults -}}
+listen: {{ printf "0.0.0.0:%d" (int $effector.port) | quote }}
+public_url: {{ $effector.publicUrl | quote }}
+{{- if $tls.enabled }}
+tls:
+  cert: {{ printf "/tls/%s" (default "tls.crt" $tls.certKey) | quote }}
+  key: {{ printf "/tls/%s" (default "tls.key" $tls.keyKey) | quote }}
+{{- end }}
+{{- with $effector.staleAfter }}
+stale_after: {{ . | quote }}
+{{- end }}
+{{- if or $defaults.onStale $defaults.reconcileInterval $defaults.targetsRefresh }}
+defaults:
+  {{- with $defaults.onStale }}
+  on_stale: {{ . | quote }}
+  {{- end }}
+  {{- with $defaults.reconcileInterval }}
+  reconcile_interval: {{ . | quote }}
+  {{- end }}
+  {{- with $defaults.targetsRefresh }}
+  targets_refresh: {{ . | quote }}
+  {{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Host and path of agent.effector.publicUrl.
+*/}}
+{{- define "ccf-agent.effectorPublicHost" -}}
+{{- $withoutScheme := regexReplaceAll "^[A-Za-z][A-Za-z0-9+.-]*://" .Values.agent.effector.publicUrl "" -}}
+{{- $hostPort := regexReplaceAll "[/?#].*$" $withoutScheme "" -}}
+{{- regexReplaceAll ":[0-9]+$" $hostPort "" -}}
+{{- end -}}
+
+{{- define "ccf-agent.effectorPublicPath" -}}
+{{- $withoutScheme := regexReplaceAll "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*" .Values.agent.effector.publicUrl "" -}}
+{{- regexReplaceAll "[?#].*$" $withoutScheme "" | trimSuffix "/" -}}
+{{- end -}}

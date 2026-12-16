@@ -20,6 +20,10 @@ data:
     remote_config:
       {{- . | nindent 6 }}
     {{- end }}
+    {{- if include "ccf-agent.effectorEnabled" . }}
+    effector:
+      {{- include "ccf-agent.effectorConfig" . | nindent 6 }}
+    {{- end }}
     {{- if .Values.agent.plugins }}
     plugins:
       {{- toYaml .Values.agent.plugins | nindent 6 }}

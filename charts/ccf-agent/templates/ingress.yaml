@@ -1,0 +1,42 @@
+{{- if and (include "ccf-agent.effectorEnabled" .) .Values.agent.effector.ingress.enabled }}
+{{- $ing := .Values.agent.effector.ingress }}
+{{- $svcPort := default 8443 (default (dict) .Values.agent.effector.service).port }}
+{{- $paths := $ing.paths }}
+{{- if not $paths }}
+{{- $paths = list (dict "path" (printf "%s/v1/webhook" (include "ccf-agent.effectorPublicPath" .)) "pathType" "Exact") }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "ccf-agent.fullname" . }}
+  labels:
+    {{- include "ccf-agent.labels" . | nindent 4 }}
+    {{- with $ing.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $ing.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $ing.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $ing.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ default (include "ccf-agent.effectorPublicHost" .) $ing.host | quote }}
+      http:
+        paths:
+          {{- range $paths }}
+          - path: {{ .path }}
+            pathType: {{ default "Exact" .pathType }}
+            backend:
+              service:
+                name: {{ include "ccf-agent.fullname" $ }}
+                port:
+                  name: effector
+          {{- end }}
+{{- end }}

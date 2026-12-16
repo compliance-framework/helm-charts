@@ -1,0 +1,29 @@
+{{- if include "ccf-agent.effectorEnabled" . }}
+{{- $svc := default (dict) .Values.agent.effector.service }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ccf-agent.fullname" . }}
+  labels:
+    {{- include "ccf-agent.labels" . | nindent 4 }}
+    {{- with $svc.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $svc.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ default "ClusterIP" $svc.type }}
+  {{- /* The agent answers deliveries itself while it starts (503, which the API retries), and
+  the API verifies a newly set base URL before the agent is ready: keep the endpoint while not
+  ready rather than refuse connections. */}}
+  publishNotReadyAddresses: true
+  ports:
+    - name: effector
+      port: {{ default 8443 $svc.port }}
+      targetPort: effector
+      protocol: TCP
+  selector:
+    {{- include "ccf-agent.selectorLabels" . | nindent 4 }}
+{{- end }}

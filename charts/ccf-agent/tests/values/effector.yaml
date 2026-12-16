@@ -1,0 +1,18 @@
+# A minimal valid effector setup for the unit tests.
+agent:
+  api:
+    auth:
+      enabled: true
+      existingSecret: ccf-agent-credentials
+  effector:
+    enabled: true
+    publicUrl: https://agent.example.com
+  plugins:
+    slack:
+      type: effector
+      source: ghcr.io/compliance-framework/effector-slack-notify:1.0.0
+      actions:
+        notify-platform:
+          effect: notify
+          targets:
+            include: ["slack-channel:#platform"]
